@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>RAG Assistant</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<style>
+.material-symbols-outlined {
+    font-variation-settings: 'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 24;
+}
+</style>
+<script>
+tailwind.config = {
+    darkMode: "class",
+    theme: {
+        extend: {
+            colors: {
+                "primary": "#135bec",
+                "background-light": "#f6f6f8",
+                "background-dark": "#101622",
+            },
+            fontFamily: {
+                "display": ["Inter", "sans-serif"]
+            },
+            borderRadius: {
+                "DEFAULT": "0.25rem",
+                "lg": "0.5rem",
+                "xl": "0.75rem",
+                "full": "9999px"
+            },
+        },
+    },
+}
+</script>
+</head>
+<body class="bg-background-light dark:bg-background-dark font-display">
+
+<div class="flex h-screen w-full overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-64 bg-[#111722] p-4 flex flex-col justify-between border-r border-gray-800">
+        <div class="flex flex-col gap-4">
+            <h1 class="text-white text-xl font-bold px-3 py-2">RAG Assistant</h1>
+            <div class="flex flex-col gap-2 mt-4">
+                <button id="chat-btn" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-[#232f48] cursor-pointer transition-colors">
+                    <span class="material-symbols-outlined text-white">chat</span>
+                    <p class="text-white text-sm font-medium">Chats</p>
+                </button>
+                <button id="doc-btn" class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-primary/20 cursor-pointer transition-colors">
+                    <span class="material-symbols-outlined text-white">description</span>
+                    <p class="text-white text-sm font-medium">Documents</p>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main content -->
+    <main class="flex-1 flex flex-col bg-background-dark">
+        <!-- Chat view -->
+        <div id="chat-view" class="flex-1 flex flex-col p-6 overflow-y-auto hidden">
+            <div id="chat-container" class="flex flex-col gap-4"></div>
+            <div class="p-6 border-t border-gray-800 bg-[#111722]">
+                <div class="flex items-center gap-4 bg-[#232f48] rounded-xl p-2">
+                    <input id="chat-input" class="flex-1 bg-transparent text-white placeholder:text-[#92a4c9] border-none focus:ring-0 text-base" placeholder="Type your message..." type="text"/>
+                    <button id="chat-send" class="flex items-center justify-center size-10 rounded-lg bg-primary text-white hover:bg-primary/90 transition-colors">
+                        <span class="material-symbols-outlined">send</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Document upload view -->
+        <div id="doc-view" class="flex-1 flex flex-col p-6 overflow-y-auto hidden">
+            <div class="flex flex-col p-4">
+                <div class="flex flex-col items-center gap-6 rounded-lg border-2 border-dashed border-[#324467] px-6 py-14 hover:border-primary transition-colors duration-300">
+                    <span class="material-symbols-outlined text-white text-5xl">cloud_upload</span>
+                    <div class="flex max-w-[480px] flex-col items-center gap-2">
+                        <p class="text-white text-lg font-bold text-center">Drag & Drop files here or click to select</p>
+                        <p class="text-gray-400 text-sm text-center">Upload your documents</p>
+                    </div>
+                    <input type="file" id="file-input" multiple class="hidden"/>
+                    <button onclick="document.getElementById('file-input').click()" class="flex min-w-[84px] max-w-[480px] cursor-pointer items-center justify-center h-10 px-4 bg-[#232f48] text-white text-sm font-bold rounded-lg hover:bg-primary transition-colors">
+                        Select Files
+                    </button>
+                </div>
+            </div>
+            <div class="flex flex-col gap-3 mt-6" id="file-list"></div>
+            <div class="flex px-4 py-3 justify-center">
+                <button id="embed-btn" class="group relative flex min-w-[84px] max-w-[480px] cursor-pointer items-center justify-center h-12 px-5 flex-1 bg-primary text-white text-base font-bold rounded-lg hover:shadow-lg">
+                    <span class="truncate">Generate Embeddings</span>
+                </button>
+            </div>
+        </div>
+    </main>
+</div>
+
+<script>
+const chatBtn = document.getElementById('chat-btn');
+const docBtn = document.getElementById('doc-btn');
+const chatView = document.getElementById('chat-view');
+const docView = document.getElementById('doc-view');
+
+chatBtn.addEventListener('click', () => {
+    chatView.classList.remove('hidden');
+    docView.classList.add('hidden');
+});
+docBtn.addEventListener('click', () => {
+    docView.classList.remove('hidden');
+    chatView.classList.add('hidden');
+});
+
+// Chat logic
+const chatContainer = document.getElementById('chat-container');
+const chatInput = document.getElementById('chat-input');
+const chatSend = document.getElementById('chat-send');
+
+chatSend.addEventListener('click', sendMessage);
+chatInput.addEventListener('keypress', (e) => { if(e.key === 'Enter') sendMessage(); });
+
+async function sendMessage() {
+    const message = chatInput.value.trim();
+    if(!message) return;
+
+    const userMsg = document.createElement('div');
+    userMsg.className = "flex items-end gap-3 p-4 justify-end";
+    userMsg.innerHTML = `<div class="flex flex-1 flex-col gap-1 items-end">
+        <p class="text-[#92a4c9] text-[13px] font-normal text-right">You</p>
+        <p class="text-base font-normal flex max-w-xl rounded-lg px-4 py-3 bg-primary text-white">${message}</p>
+    </div>`;
+    chatContainer.appendChild(userMsg);
+    chatInput.value = '';
+
+    try {
+        const response = await fetch('/ask', {
+            method: 'POST',
+            body: new URLSearchParams({ query: message }),
+        });
+        const data = await response.json();
+
+        const botMsg = document.createElement('div');
+        botMsg.className = "flex items-end gap-3 p-4";
+        botMsg.innerHTML = `<div class="flex flex-1 flex-col gap-2 items-start">
+            <p class="text-[#92a4c9] text-[13px] font-normal">RAG Assistant</p>
+            <p class="text-base font-normal flex max-w-xl rounded-lg px-4 py-3 bg-[#232f48] text-white">${data.answer}</p>
+        </div>`;
+        chatContainer.appendChild(botMsg);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+    } catch (err) {
+        console.error(err);
+    }
+}
+
+// Document upload logic (incremental multi-file)
+const fileInput = document.getElementById('file-input');
+const fileList = document.getElementById('file-list');
+const embedBtn = document.getElementById('embed-btn');
+let selectedFiles = [];
+
+fileInput.addEventListener('change', () => {
+    const newFiles = Array.from(fileInput.files);
+    newFiles.forEach(f => {
+        if(!selectedFiles.some(file => file.name === f.name)) {
+            selectedFiles.push(f);
+        }
+    });
+    renderFileList();
+});
+
+function renderFileList() {
+    fileList.innerHTML = '';
+    selectedFiles.forEach((file, index) => {
+        const fileItem = document.createElement('div');
+        fileItem.className = "flex items-center gap-4 bg-[#1e1e1e] px-4 min-h-14 justify-between rounded-lg hover:bg-[#2a2a2a] transition-colors duration-200 shadow-md";
+        fileItem.innerHTML = `
+        <div class="flex items-center gap-4">
+            <div class="text-white flex items-center justify-center rounded-lg bg-[#232f48] shrink-0 size-10">
+                <span class="material-symbols-outlined">description</span>
+            </div>
+            <p class="text-gray-200 text-base font-normal flex-1 truncate">${file.name}</p>
+        </div>
+        <div class="flex gap-2 items-center">
+            <p class="text-gray-400 text-base font-normal">${(file.size / 1024 / 1024).toFixed(2)} MB</p>
+            <button onclick="removeFile(${index})" class="text-red-500 hover:text-red-400">&times;</button>
+        </div>`;
+        fileList.appendChild(fileItem);
+    });
+}
+
+function removeFile(index) {
+    selectedFiles.splice(index, 1);
+    renderFileList();
+}
+
+// Upload files & generate embeddings
+embedBtn.addEventListener('click', async () => {
+    if(selectedFiles.length === 0) return alert("Please select files first");
+    const formData = new FormData();
+    selectedFiles.forEach(f => formData.append('files', f));
+
+    try {
+        const uploadResp = await fetch('/upload', { method: 'POST', body: formData });
+        const uploadData = await uploadResp.json();
+        console.log(uploadData);
+
+        const embedResp = await fetch('/embed', { method: 'POST' });
+        const embedData = await embedResp.json();
+        console.log(embedData);
+
+        alert("Files uploaded and embeddings created successfully!");
+        selectedFiles = [];
+        renderFileList();
+    } catch (err) {
+        console.error(err);
+        alert("Error uploading files or generating embeddings");
+    }
+});
+</script>
+
+</body>
+</html>
+
